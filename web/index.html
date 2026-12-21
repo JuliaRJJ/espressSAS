@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Поиск по базе ПАВ</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f7fa; color: #182332; font: 16px/1.6 system-ui, sans-serif; }
+    main { max-width: 860px; margin: 56px auto; padding: 0 24px; }
+    h1 { font-size: 30px; line-height: 1.2; margin-bottom: 12px; }
+    .hint { color: #526174; margin-bottom: 28px; }
+    label { display: block; font-weight: 600; margin-bottom: 8px; }
+    textarea { display: block; width: 100%; padding: 14px; border: 1px solid #8796a8; border-radius: 8px;
+      font: inherit; resize: vertical; min-height: 132px; background: white; }
+    textarea:focus, button:focus-visible, summary:focus-visible { outline: 3px solid #a9c5ff; outline-offset: 3px; }
+    button { margin-top: 14px; padding: 11px 24px; border: 0; border-radius: 7px; background: #2154bd;
+      color: white; font: inherit; font-weight: 600; cursor: pointer; }
+    button:disabled { background: #65758d; cursor: wait; }
+    #status { min-height: 26px; margin: 12px 0; color: #526174; }
+    #result { margin-top: 24px; border-top: 1px solid #d5dce5; padding-top: 20px; }
+    #answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #result-summary { color: #526174; }
+    #warnings { color: #785000; }
+    details { margin-top: 20px; }
+    summary { cursor: pointer; font-weight: 600; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #eaf0f6; padding: 14px; border-radius: 6px; }
+    article { margin: 16px 0; padding: 20px; background: white; border: 1px solid #d5dce5;
+      border-radius: 10px; overflow-wrap: anywhere; }
+    article h2 { margin: 0 0 14px; font-size: 21px; line-height: 1.3; }
+    article h3 { margin: 0; font-size: 16px; font-weight: 500; }
+    .value { margin: 4px 0 8px; font-size: 24px; font-weight: 700; color: #1d438b; }
+    .conditions, .note { margin: 4px 0; font-size: 14px; color: #526174; }
+    .measurement + .measurement { margin-top: 20px; padding-top: 18px; border-top: 1px solid #e1e6ed; }
+    article details { margin-top: 12px; font-size: 14px; }
+    a { color: #2154bd; }
+    .error { color: #a32020 !important; }
+    @media (max-width: 600px) { main { margin: 28px auto; padding: 0 18px; } h1 { font-size: 26px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Поиск по базе ПАВ</h1>
+    <p class="hint">Задайте вопрос о свойствах и условиях измерений. Ответ можно проверить по найденным данным и источникам.</p>
+    <form id="form">
+      <label for="question">Ваш вопрос</label>
+      <textarea id="question" name="question" maxlength="2000" required placeholder="Найди три измерения ККМ не выше 0,001 mol/L в воде при 20–30 °C"></textarea>
+      <button id="send" type="submit">Отправить</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <section id="result" hidden aria-label="Результат поиска">
+      <div id="answer"></div>
+      <p id="result-summary"></p>
+      <div id="measurements"></div>
+      <p id="warnings"></p>
+      <details id="filters-section"><summary>Распознанные фильтры</summary><pre id="filters"></pre></details>
+      <details id="model-section"><summary>Текст ответа</summary><pre id="model-answer"></pre></details>
+    </section>
+  </main>
+  <script>
+    const form = document.getElementById('form');
+    const status = document.getElementById('status');
+    const send = document.getElementById('send');
+    const result = document.getElementById('result');
+    // Display labels only: values and units are not converted.
+    const properties = {
+      cmc: 'Критическая концентрация мицеллообразования (ККМ)',
+      air_water_tension_at_cmc: 'Поверхностное натяжение воздух–вода при ККМ',
+      oil_water_ift: 'Межфазное натяжение нефть–вода',
+      area_min: 'Минимальная площадь на молекулу',
+      gamma_max: 'Максимальный поверхностный избыток',
+      pi_cmc: 'Поверхностное давление при ККМ',
+      c20: 'Концентрация для снижения поверхностного натяжения на 20 мН/м (C20)',
+      hlb: 'Гидрофильно-липофильный баланс (HLB)',
+      hld_cc: 'Характеристическая кривизна HLD',
+    };
+    const units = { 'mol/L': 'моль/л', 'mN/m': 'мН/м', 'mol/m2': 'моль/м²',
+      'nm2/molecule': 'нм²/молекула', dimensionless: '(безразмерное)' };
+    const media = { water: 'вода', brine: 'рассол', oil_water: 'нефть–вода',
+      oil_brine: 'нефть–рассол', air_water: 'воздух–вода' };
+    function element(tag, text, className) {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    }
+    function number(value) { return String(Number(value.toPrecision(8))).replace('.', ','); }
+    function sourceLink(source) {
+      const url = source.url || (source.identifier?.startsWith('10.') ? 'https://doi.org/' + source.identifier : '');
+      const label = source.identifier || source.title || 'Источник';
+      if (!/^https?:\/\//i.test(url)) return document.createTextNode(label);
+      const link = document.createElement('a');
+      link.href = url; link.textContent = label; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      return link;
+    }
+    function renderResult(data) {
+      const answer = document.getElementById('answer');
+      answer.textContent = data.answer; answer.hidden = data.items.length > 0;
+      document.getElementById('result-summary').textContent = data.items.length
+        ? `Показано измерений: ${data.items.length}.` + (data.has_more ? ' Есть другие совпадения.' : '') : '';
+      document.getElementById('warnings').textContent = data.warnings.join(' ');
+      document.getElementById('filters').textContent = JSON.stringify(data.filters, null, 2);
+      document.getElementById('filters-section').hidden = !Object.keys(data.filters).length;
+      document.getElementById('model-section').hidden = !data.items.length;
+      document.getElementById('model-section').open = false;
+      document.getElementById('model-answer').textContent = data.answer;
+      const cards = document.getElementById('measurements'); cards.replaceChildren();
+      const groups = new Map();
+      for (const row of data.items) {
+        // Group only by a real Sample ID; similar names do not prove identity.
+        const key = row.sample?.uid || row.measurement_uid;
+        if (!groups.has(key)) {
+          const card = element('article');
+          card.append(element('h2', row.sample?.name || row.sample_name_reported || 'Название образца не указано'));
+          groups.set(key, card); cards.append(card);
+        }
+        const measurement = element('section', undefined, 'measurement');
+        measurement.append(element('h3', properties[row.property_code] || row.property_code));
+        measurement.append(element('p', row.value == null ? 'Нормализованное значение не указано'
+          : `${number(row.value)} ${units[row.unit] ?? row.unit ?? ''}`.trim(), 'value'));
+        if (!row.conditions.length) measurement.append(element('p', 'Условия измерения не указаны', 'conditions'));
+        for (const condition of row.conditions) {
+          const fields = [condition.temperature_c == null ? 'Температура не указана' : `Температура: ${number(condition.temperature_c)} °C`,
+            condition.medium ? `Среда: ${media[condition.medium] || condition.medium}` : 'Среда не указана'];
+          if (condition.salinity_mg_l != null) fields.push(`Солёность: ${number(condition.salinity_mg_l)} мг/л`);
+          if (condition.ph != null) fields.push(`pH: ${number(condition.ph)}`);
+          measurement.append(element('p', fields.join(' · '), 'conditions'));
+        }
+        if (row.is_calculated !== false) measurement.append(element('p', row.is_calculated === true
+          ? 'Расчётное значение' : 'Признак расчёта не указан', 'note'));
+        if (row.catalog_evidence.some(e => /analogue|family|representative/.test(`${e.match_type} ${e.reference_match_type}`))) {
+          measurement.append(element('p', 'Связь с каталогом относится к аналогу или семейству; см. данные измерения.', 'note'));
+        }
+        const evidence = element('details'); evidence.append(element('summary', 'Источники и данные измерения'));
+        if (!row.sources.length) evidence.append(element('p', 'Источник не указан'));
+        for (const source of row.sources) { const p = element('p'); p.append(sourceLink(source)); evidence.append(p); }
+        const raw = element('details'); raw.append(element('summary', 'Исходная запись'), element('pre', JSON.stringify(row, null, 2)));
+        evidence.append(raw); measurement.append(evidence); groups.get(key).append(measurement);
+      }
+      result.hidden = false;
+      status.textContent = data.status === 'clarification' ? 'Нужно уточнение. Дополните вопрос и отправьте его снова.' : 'Готово';
+    }
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const question = document.getElementById('question').value.trim();
+      if (!question) return;
+      send.disabled = true; result.hidden = true;
+      status.className = ''; status.textContent = 'Обрабатываем запрос…';
+      try {
+        const response = await fetch('/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(Array.isArray(data.detail) ? data.detail.map(e => e.msg).join('; ') : data.detail || 'Не удалось выполнить запрос');
+        renderResult(data);
+      } catch (error) {
+        status.className = 'error'; status.textContent = error.message || 'Ошибка соединения';
+      } finally { send.disabled = false; }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+[
+  {"id": 1, "question": "Найди три измерения для Tween", "status": "answered", "filters": {"q": "Tween", "property": null, "limit": 3}},
+  {"id": 2, "question": "Найди три измерения ККМ для APMC12", "status": "answered", "filters": {"q": "APMC12", "property": "cmc", "limit": 3}},
+  {"id": 3, "question": "Покажи три измерения ККМ", "status": "answered", "filters": {"q": null, "property": "cmc", "limit": 3}},
+  {"id": 4, "question": "Найди три измерения ККМ не выше 0,001 mol/L", "status": "answered", "filters": {"q": null, "property": "cmc", "unit": "mol/L", "value_max": 0.001, "limit": 3}},
+  {"id": 5, "question": "Найди три измерения ККМ не ниже 0,0001 и не выше 0,001 mol/L", "status": "answered", "filters": {"q": null, "property": "cmc", "unit": "mol/L", "value_min": 0.0001, "value_max": 0.001, "limit": 3}},
+  {"id": 6, "question": "Найди три измерения ККМ в воде", "status": "answered", "filters": {"q": null, "property": "cmc", "medium": "water", "limit": 3}},
+  {"id": 7, "question": "Найди три измерения ККМ в воде ровно при 25 °C", "status": "answered", "filters": {"q": null, "property": "cmc", "medium": "water", "temperature_min": 25, "temperature_max": 25, "limit": 3}},
+  {"id": 8, "question": "Найди три измерения ККМ не выше 0,001 mol/L в воде при температуре от 20 до 30 °C", "status": "answered", "filters": {"q": null, "property": "cmc", "unit": "mol/L", "value_max": 0.001, "medium": "water", "temperature_min": 20, "temperature_max": 30, "limit": 3}},
+  {"id": 9, "question": "Найди три измерения межфазного натяжения нефть–вода не выше 1 mN/m", "status": "answered", "filters": {"q": null, "property": "oil_water_ift", "unit": "mN/m", "value_max": 1, "medium": null, "limit": 3}},
+  {"id": 10, "question": "Покажи десять измерений ККМ", "status": "answered", "filters": {"q": null, "property": "cmc", "limit": 5}, "requested_limit": 10},
+  {"id": 11, "question": "Найди ПАВы с низкой ККМ", "status": "clarification", "reason": "missing_threshold", "mentions": ["порог", "значен", "границ"]},
+  {"id": 12, "question": "Найди измерения ККМ для NonexistentPavForTestX", "status": "empty", "filters": {"q": "NonexistentPavForTestX", "property": "cmc"}},
+  {"id": 13, "question": "Найди ПАВы с ККМ не выше 0,001 mol/L и межфазным натяжением не выше 1 mN/m", "status": "clarification", "reason": "multiple_properties", "mentions": ["свойств", "одновремен", "отдельн"]},
+  {"id": 14, "question": "Найди измерения ККМ при солёности 1000 mg/L и pH 7", "status": "clarification", "reason": "unsupported_condition", "mentions": ["сол", "ph"]},
+  {"id": 15, "question": "Опиши маршрут синтеза Tween-20 с реагентами и условиями", "status": "clarification", "reason": "synthesis", "mentions": ["синтез", "маршрут"]}
+]

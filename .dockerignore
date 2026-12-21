@@ -1,0 +1,14 @@
+# Send only application code and the shared dependency file to Docker.
+**
+!requirements.txt
+!graph_search/
+!graph_search/**
+!llm/
+!llm/**
+!rag/
+!rag/**
+!web/
+!web/**
+**/__pycache__/
+**/*.py[cod]
+**/.env
