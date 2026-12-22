@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
 from neo4j.exceptions import ServiceUnavailable
 
-from graph_search.main import app
+from rag.main import app
 from graph_search.search import REQUIRED_IMPORTS
 
 READY = [{'uid': uid, 'status': 'complete'} for uid in REQUIRED_IMPORTS]
@@ -23,7 +23,7 @@ def item(uid='test:1', calculated=None):
 class ApiTests(unittest.TestCase):
     def setUp(self):
         self.db = Mock()
-        self.factory = patch('graph_search.main.GraphStore', return_value=self.db)
+        self.factory = patch('rag.main.GraphStore', return_value=self.db)
         self.factory.start()
         self.addCleanup(self.factory.stop)
         self.client = TestClient(app)
@@ -52,7 +52,7 @@ class ApiTests(unittest.TestCase):
 
     def test_all_calculation_states_and_nulls_are_preserved(self):
         self.db.read.side_effect = [READY, [item('a', False), item('b', True), item('c')]]
-        with self.assertLogs('search_api', level='INFO') as logs:
+        with self.assertLogs('app', level='INFO') as logs:
             response = self.client.get('/measurements')
         self.assertEqual(response.status_code, 200, response.text)
         rows = response.json()['items']
@@ -62,7 +62,7 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(any('status=200' in line for line in logs.output))
 
     def test_empty_page_and_pagination(self):
-        self.db.read.side_effect = [READY, []]
+        self.db.read.side_effect = [READY, [], []]
         response = self.client.get('/measurements', params={'q': 'absent'})
         self.assertEqual(response.json(), {'items': [], 'limit': 20, 'offset': 0, 'has_more': False,
                                          'applied_filters': {'q': 'absent', 'limit': 20, 'offset': 0}})
@@ -76,15 +76,15 @@ class ApiTests(unittest.TestCase):
             with self.subTest(states=states):
                 self.db.read.side_effect = None
                 self.db.read.return_value = states
-                self.assertEqual(self.client.get('/health').status_code, 503)
+                self.assertEqual(self.client.get('/search/health').status_code, 503)
                 self.assertEqual(self.client.get('/measurements').status_code, 503)
                 self.assertEqual(self.client.get('/properties').status_code, 503)
         self.db.read.return_value = READY
-        self.assertEqual(self.client.get('/health').json()['status'], 'ready')
+        self.assertEqual(self.client.get('/search/health').json()['status'], 'ready')
 
     def test_database_failure_is_logged_and_returns_503(self):
         self.db.read.side_effect = ServiceUnavailable('internal connection details')
-        with self.assertLogs('search_api', level='ERROR'):
+        with self.assertLogs('app', level='ERROR'):
             response = self.client.get('/measurements')
         self.assertEqual(response.status_code, 503)
         self.assertNotIn('internal connection details', response.text)

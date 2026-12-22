@@ -37,6 +37,7 @@
     .error { color: #a32020 !important; }
     @media (max-width: 600px) { main { margin: 28px auto; padding: 0 18px; } h1 { font-size: 26px; } }
   </style>
+  <link rel="stylesheet" href="/web/styles.css">
 </head>
 <body>
   <main>
@@ -49,112 +50,9 @@
     </form>
     <p id="status" role="status" aria-live="polite"></p>
     <section id="result" hidden aria-label="Результат поиска">
-      <div id="answer"></div>
-      <p id="result-summary"></p>
-      <div id="measurements"></div>
-      <p id="warnings"></p>
-      <details id="filters-section"><summary>Распознанные фильтры</summary><pre id="filters"></pre></details>
-      <details id="model-section"><summary>Текст ответа</summary><pre id="model-answer"></pre></details>
     </section>
+    <dialog id="profile"><form method="dialog"><button aria-label="Закрыть">Закрыть ×</button></form><div></div></dialog>
   </main>
-  <script>
-    const form = document.getElementById('form');
-    const status = document.getElementById('status');
-    const send = document.getElementById('send');
-    const result = document.getElementById('result');
-    // Display labels only: values and units are not converted.
-    const properties = {
-      cmc: 'Критическая концентрация мицеллообразования (ККМ)',
-      air_water_tension_at_cmc: 'Поверхностное натяжение воздух–вода при ККМ',
-      oil_water_ift: 'Межфазное натяжение нефть–вода',
-      area_min: 'Минимальная площадь на молекулу',
-      gamma_max: 'Максимальный поверхностный избыток',
-      pi_cmc: 'Поверхностное давление при ККМ',
-      c20: 'Концентрация для снижения поверхностного натяжения на 20 мН/м (C20)',
-      hlb: 'Гидрофильно-липофильный баланс (HLB)',
-      hld_cc: 'Характеристическая кривизна HLD',
-    };
-    const units = { 'mol/L': 'моль/л', 'mN/m': 'мН/м', 'mol/m2': 'моль/м²',
-      'nm2/molecule': 'нм²/молекула', dimensionless: '(безразмерное)' };
-    const media = { water: 'вода', brine: 'рассол', oil_water: 'нефть–вода',
-      oil_brine: 'нефть–рассол', air_water: 'воздух–вода' };
-    function element(tag, text, className) {
-      const node = document.createElement(tag);
-      if (text !== undefined) node.textContent = text;
-      if (className) node.className = className;
-      return node;
-    }
-    function number(value) { return String(Number(value.toPrecision(8))).replace('.', ','); }
-    function sourceLink(source) {
-      const url = source.url || (source.identifier?.startsWith('10.') ? 'https://doi.org/' + source.identifier : '');
-      const label = source.identifier || source.title || 'Источник';
-      if (!/^https?:\/\//i.test(url)) return document.createTextNode(label);
-      const link = document.createElement('a');
-      link.href = url; link.textContent = label; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      return link;
-    }
-    function renderResult(data) {
-      const answer = document.getElementById('answer');
-      answer.textContent = data.answer; answer.hidden = data.items.length > 0;
-      document.getElementById('result-summary').textContent = data.items.length
-        ? `Показано измерений: ${data.items.length}.` + (data.has_more ? ' Есть другие совпадения.' : '') : '';
-      document.getElementById('warnings').textContent = data.warnings.join(' ');
-      document.getElementById('filters').textContent = JSON.stringify(data.filters, null, 2);
-      document.getElementById('filters-section').hidden = !Object.keys(data.filters).length;
-      document.getElementById('model-section').hidden = !data.items.length;
-      document.getElementById('model-section').open = false;
-      document.getElementById('model-answer').textContent = data.answer;
-      const cards = document.getElementById('measurements'); cards.replaceChildren();
-      const groups = new Map();
-      for (const row of data.items) {
-        // Group only by a real Sample ID; similar names do not prove identity.
-        const key = row.sample?.uid || row.measurement_uid;
-        if (!groups.has(key)) {
-          const card = element('article');
-          card.append(element('h2', row.sample?.name || row.sample_name_reported || 'Название образца не указано'));
-          groups.set(key, card); cards.append(card);
-        }
-        const measurement = element('section', undefined, 'measurement');
-        measurement.append(element('h3', properties[row.property_code] || row.property_code));
-        measurement.append(element('p', row.value == null ? 'Нормализованное значение не указано'
-          : `${number(row.value)} ${units[row.unit] ?? row.unit ?? ''}`.trim(), 'value'));
-        if (!row.conditions.length) measurement.append(element('p', 'Условия измерения не указаны', 'conditions'));
-        for (const condition of row.conditions) {
-          const fields = [condition.temperature_c == null ? 'Температура не указана' : `Температура: ${number(condition.temperature_c)} °C`,
-            condition.medium ? `Среда: ${media[condition.medium] || condition.medium}` : 'Среда не указана'];
-          if (condition.salinity_mg_l != null) fields.push(`Солёность: ${number(condition.salinity_mg_l)} мг/л`);
-          if (condition.ph != null) fields.push(`pH: ${number(condition.ph)}`);
-          measurement.append(element('p', fields.join(' · '), 'conditions'));
-        }
-        if (row.is_calculated !== false) measurement.append(element('p', row.is_calculated === true
-          ? 'Расчётное значение' : 'Признак расчёта не указан', 'note'));
-        if (row.catalog_evidence.some(e => /analogue|family|representative/.test(`${e.match_type} ${e.reference_match_type}`))) {
-          measurement.append(element('p', 'Связь с каталогом относится к аналогу или семейству; см. данные измерения.', 'note'));
-        }
-        const evidence = element('details'); evidence.append(element('summary', 'Источники и данные измерения'));
-        if (!row.sources.length) evidence.append(element('p', 'Источник не указан'));
-        for (const source of row.sources) { const p = element('p'); p.append(sourceLink(source)); evidence.append(p); }
-        const raw = element('details'); raw.append(element('summary', 'Исходная запись'), element('pre', JSON.stringify(row, null, 2)));
-        evidence.append(raw); measurement.append(evidence); groups.get(key).append(measurement);
-      }
-      result.hidden = false;
-      status.textContent = data.status === 'clarification' ? 'Нужно уточнение. Дополните вопрос и отправьте его снова.' : 'Готово';
-    }
-    form.addEventListener('submit', async (event) => {
-      event.preventDefault();
-      const question = document.getElementById('question').value.trim();
-      if (!question) return;
-      send.disabled = true; result.hidden = true;
-      status.className = ''; status.textContent = 'Обрабатываем запрос…';
-      try {
-        const response = await fetch('/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }) });
-        const data = await response.json();
-        if (!response.ok) throw new Error(Array.isArray(data.detail) ? data.detail.map(e => e.msg).join('; ') : data.detail || 'Не удалось выполнить запрос');
-        renderResult(data);
-      } catch (error) {
-        status.className = 'error'; status.textContent = error.message || 'Ошибка соединения';
-      } finally { send.disabled = false; }
-    });
-  </script>
+  <script type="module" src="/web/app.js"></script>
 </body>
 </html>

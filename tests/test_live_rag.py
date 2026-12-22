@@ -17,7 +17,7 @@ class LiveRagTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.url = os.getenv('RAG_TEST_URL', 'http://127.0.0.1:8080')
-        cls.search_url = os.getenv('SEARCH_TEST_URL', 'http://127.0.0.1:8000')
+        cls.search_url = os.getenv('SEARCH_TEST_URL', cls.url)
         cls.http = build_opener(ProxyHandler({}))
         if cls.get(cls.url + '/health')['status'] != 'ready':
             raise RuntimeError('Start Compose and Ollama before testing')
@@ -70,7 +70,7 @@ class LiveRagTests(unittest.TestCase):
                     self.assertTrue(result['warnings'], result)
                 # Compare retrieval against a direct request with hand-written expected filters.
                 expected_filters = {k: v for k, v in case['filters'].items() if v is not None}
-                expected_filters.setdefault('limit', 3)
+                expected_filters.setdefault('limit', 10)
                 expected = self.get(self.search_url + '/measurements?' + urlencode(expected_filters))
                 self.assertEqual([r['measurement_uid'] for r in result['items']],
                                  [r['measurement_uid'] for r in expected['items']])

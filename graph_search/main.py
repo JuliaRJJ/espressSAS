@@ -1,100 +1,119 @@
-"""HTTP routes and lifecycle. Start: uvicorn graph_search.main:app."""
-from contextlib import asynccontextmanager
-import logging
-import os
-from time import perf_counter
+"""Public search endpoints served by the main FastAPI application."""
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, Query, Request
-from fastapi.exceptions import RequestValidationError
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
-from neo4j.exceptions import Neo4jError, ServiceUnavailable, SessionExpired
 
-from .db import GraphStore
+from fastapi import HTTPException, Response
+from . import queries
+from .export import workbook
 from .models import SearchPage, SearchParams
-from .queries import MEDIA
-from .search import PROPERTIES, health, measurements, require_ready
-from .validation import validate_search, validation_error
+from .search import GraphSearch, health
 
-logging.basicConfig(level=os.getenv('LOG_LEVEL', 'INFO').upper(),
-                    format='%(asctime)s %(levelname)s %(name)s %(message)s')
-logger = logging.getLogger('search_api')
+router = APIRouter(tags=['search'])
 
 
-@asynccontextmanager
-async def lifespan(app):
-    app.state.db = GraphStore()
-    logger.info('api_started')
-    try:
-        yield
-    finally:
-        app.state.db.close()
-        logger.info('api_stopped')
+def get_search(request: Request):
+    return request.app.state.search
 
 
-app = FastAPI(title='SAS Search API', version='0.1.0', lifespan=lifespan,
-              description='Поиск измерений в Neo4j. Все виды измерений включены.')
-app.add_exception_handler(RequestValidationError, validation_error)
+Search = Annotated[GraphSearch, Depends(get_search)]
 
 
-@app.middleware('http')
-async def log_request(request: Request, call_next):
-    start = perf_counter()
-    response = await call_next(request)
-    logger.info('request method=%s path=%s status=%s duration_ms=%.1f',
-                request.method, request.url.path, response.status_code,
-                (perf_counter() - start) * 1000)
-    return response
-
-
-async def database_error(request: Request, exc):
-    logger.exception('database_error path=%s', request.url.path)
-    return JSONResponse(status_code=503, content={
-        'detail': 'База данных недоступна или запрос не выполнен. Повторите позже.',
-    })
-
-
-for error in (Neo4jError, ServiceUnavailable, SessionExpired):
-    app.add_exception_handler(error, database_error)
-
-
-def get_db(request: Request):
-    return request.app.state.db
-
-
-@app.get('/health')
-def get_health(db=Depends(get_db)):
-    result = health(db)
+@router.get('/search/health')
+def get_health(search: Search):
+    result = health(search.db)
     return JSONResponse(status_code=200 if result['status'] == 'ready' else 503,
                         content=result)
 
 
-@app.get('/properties')
-def get_properties(db=Depends(get_db)):
-    require_ready(db)
-    return {'items': db.read(PROPERTIES)}
+@router.get('/properties')
+def get_properties(search: Search):
+    return {'items': search.properties()}
 
 
-@app.get('/measurements', response_model=SearchPage)
-def get_measurements(params: Annotated[SearchParams, Query()], db=Depends(get_db)):
-    validate_search(params)
-    require_ready(db)
-    if params.property:
-        validate_search(params, db.read(PROPERTIES))
-    result = measurements(db, params)
-    logger.info('search fields=%s returned=%s has_more=%s',
-                list(params.model_dump(exclude_none=True, exclude={'limit', 'offset'})),
-                len(result['items']), result['has_more'])
-    return result
+@router.get('/measurements', response_model=SearchPage)
+def get_measurements(params: Annotated[SearchParams, Query()], search: Search):
+    return search.measurements(params)
 
 
-@app.get('/capabilities')
-def get_capabilities(db=Depends(get_db)):
-    require_ready(db)
-    return {'filters': SearchParams.model_json_schema(),
-            'properties': db.read(PROPERTIES),
-            'media': [r['medium'] for r in db.read(MEDIA)],
-            'range_bounds': 'inclusive', 'name_search': 'case_insensitive_substring',
-            'calculated_values': 'included',
-            'unsupported': ['multiple_properties', 'aggregates', 'structure_similarity',
-                            'unit_conversion', 'document_search']}
+@router.get('/capabilities')
+def get_capabilities(search: Search):
+    return search.capabilities()
+
+
+@router.get('/explore')
+def explore(params: Annotated[SearchParams, Query()], search: Search):
+    return search.measurements(params, summary=True)
+
+
+@router.get('/samples')
+def samples(params: Annotated[SearchParams, Query()], search: Search):
+    return search.measurements(params.model_copy(update={'distinct_samples': True}), summary=True)
+
+
+def first(rows):
+    if not rows:
+        raise HTTPException(404, 'Запись не найдена')
+    return rows[0]
+
+
+@router.get('/samples/{uid}')
+def sample(uid: str, search: Search):
+    return search.profile(uid)
+
+
+@router.get('/samples/{uid}/measurements')
+def sample_page(uid: str, params: Annotated[SearchParams, Query()], search: Search):
+    return search.measurements(params.model_copy(update={'sample': uid, 'distinct_samples': False}), summary=True)
+
+
+@router.get('/samples/{uid}/properties')
+def sample_properties(uid: str, search: Search):
+    search.require_ready()
+    return search.db.read(queries.SAMPLE_PROPERTIES, {'id': uid})
+
+
+@router.get('/samples/{uid}/sources')
+def sample_sources(uid: str, search: Search):
+    search.require_ready()
+    return search.db.read(queries.SAMPLE_SOURCES, {'id': uid})
+
+
+@router.get('/sources/{uid}/samples')
+def related(uid: str, search: Search, offset: int = Query(0, ge=0), limit: int = Query(10, ge=1, le=100)):
+    search.require_ready()
+    return search.db.read(queries.RELATED, {'id': uid, 'offset': offset, 'limit': limit})
+
+
+@router.get('/measurements/{uid}')
+def measurement(uid: str, search: Search):
+    return first(search.measurements(SearchParams(uid=uid))['items'])
+
+
+@router.get('/compounds/{uid}')
+def compound(uid: str, search: Search):
+    search.require_ready()
+    data = first(search.db.read('MATCH (c:Compound {uid:$id}) RETURN properties(c) AS data',
+                                {'id': uid}))['data']
+    data.pop('fingerprint_base64', None)
+    return data
+
+
+@router.get('/compounds/{uid}/structure.png')
+def structure(uid: str, search: Search):
+    from io import BytesIO
+    from rdkit import Chem
+    from rdkit.Chem import Draw
+    smiles = compound(uid, search).get('canonical_smiles')
+    molecule = Chem.MolFromSmiles(smiles) if smiles else None
+    if not molecule or not molecule.GetNumAtoms():
+        raise HTTPException(404, 'Структура недоступна')
+    buf = BytesIO()
+    Draw.MolToImage(molecule, size=(760, 320)).save(buf, format='PNG')
+    return Response(buf.getvalue(), media_type='image/png', headers={'Cache-Control': 'private,max-age=3600'})
+
+
+@router.get('/export')
+def export_page(params: Annotated[SearchParams, Query()], search: Search):
+    return workbook(search.measurements(params)['items'])

@@ -26,12 +26,12 @@ class LiveSearchTests(unittest.TestCase):
                    [(m)-[:HAS_CONDITION]->(c) | properties(c)] AS conditions
         ''')
         expected = sorted({r['uid'] for r in facts
-            if r['property'] == 'cmc' and r['unit'] == 'mol/L'
+            if r['property'] == 'CMC' and r['unit'] == 'M'
             and r['value'] is not None and r['value'] <= .001
             and any(c.get('medium', '').lower() == 'water'
                     and c.get('temperature_c') is not None
                     and 20 <= c['temperature_c'] <= 30 for c in r['conditions'])})
-        params = SearchParams(property='cmc', unit='mol/L', value_max=.001,
+        params = SearchParams(property='CMC', unit='M', value_max=.001,
                               medium='WATER', temperature_min=20, temperature_max=30, limit=100)
         result = measurements(self.db, params)
         self.assertEqual([r['measurement_uid'] for r in result['items']], expected[:100])

@@ -1,18 +1,19 @@
 """Two model calls with a validated, read-only graph search between them."""
 import json
 import logging
-import re
 from time import perf_counter
 
 from pydantic import ValidationError
 
 from llm.client import LLMError, Ollama
-from llm.prompts import ANSWER_PROMPT, PLAN_PROMPT
-from llm.schemas import AnswerDraft, SearchPlan, validate_clarification, validate_filters
-from .client import GraphSearch
+from llm.prompts import PLAN_PROMPT
+from .context import introduction, profile_fact
+from .intents import align_filters, direct_plan, DOI
+from llm.schemas import SearchPlan, validate_clarification, validate_filters
+from graph_search.models import SearchPage, SearchParams
 
 logger = logging.getLogger('rag')
-MAX_RESULTS = 5
+MAX_RESULTS = 10
 CLARIFICATIONS = {
     'missing_threshold': 'Укажите числовой порог и единицу вместо «низкая/высокая». Например, для ККМ: не выше 0,001 mol/L.',
     'missing_unit': 'В каких единицах задано значение свойства? Укажите единицу вместе с числовой границей.',
@@ -27,7 +28,7 @@ CLARIFICATIONS = {
 def clarification_message(reason, capabilities):
     if reason == 'ambiguous_property':
         choices = [p.get('name') or p['code'] for p in capabilities['properties']
-                   if p['code'] in ('cmc', 'oil_water_ift', 'air_water_tension_at_cmc')]
+                   if p['code'] in ('CMC', 'IFT_oil_water', 'AW_ST_CMC')]
         return 'Какое свойство искать? ' + ('Доступны, например: ' + '; '.join(choices) + '.' if choices else 'Укажите его название.')
     return CLARIFICATIONS[reason]
 
@@ -56,15 +57,16 @@ def evidence_line(row, property_name=None):
 
 
 class Pipeline:
-    def __init__(self, llm=None, search=None):
+    def __init__(self, search, llm=None):
         self.llm = llm or Ollama()
-        self.search = search or GraphSearch()
+        self.search = search
 
     def plan(self, question, capabilities):
         schema = SearchPlan.model_json_schema()
         messages = [
             {'role': 'system', 'content': PLAN_PROMPT + '\nCapabilities: ' +
-             json.dumps({k: capabilities[k] for k in ('properties', 'media', 'unsupported')}, ensure_ascii=False) +
+             json.dumps({'properties': {p['code']: p['units'] for p in capabilities['properties']},
+                         'media': capabilities['media']}, ensure_ascii=False) +
              '\nJSON Schema: ' + json.dumps(schema, ensure_ascii=False)},
             {'role': 'user', 'content': question},
         ]
@@ -74,6 +76,7 @@ class Pipeline:
             try:
                 plan = SearchPlan.model_validate_json(raw)
                 if plan.action == 'search':
+                    align_filters(plan, question, capabilities)
                     validate_filters(plan.filters, question, capabilities)
                 else:
                     validate_clarification(plan.clarification)
@@ -88,63 +91,70 @@ class Pipeline:
 
     def run(self, question):
         start = perf_counter()
-        capabilities = self.search.get('/capabilities')
-        plan = self.plan(question, capabilities)
+        capabilities = self.search.capabilities()
+        doi = DOI.search(question)
+        direct = direct_plan(question)
+        if doi and not direct:
+            question = (question[:doi.start()] + question[doi.end():]).strip()
+        plan = direct or self.plan(question, capabilities)
         result = {'status': 'clarification', 'answer': plan.clarification or '', 'plan': plan.model_dump(),
                   'filters': {}, 'items': [], 'has_more': False, 'warnings': [], 'answer_mode': 'none'}
         if plan.action == 'clarify':
             return result
         filters = plan.filters.model_dump(exclude_none=True)
         filters['limit'] = min(filters['limit'], MAX_RESULTS)
-        page = self.search.get('/measurements', filters)
+        if doi:
+            filters['source'] = doi.group().rstrip('.,')
+        if plan.intent != 'measurements':
+            filters['distinct_samples'] = True
+        params = SearchParams.model_validate(filters)
+        query_started = perf_counter()
+        raw_page = self.search.measurements(params, summary=True)
+        page = SearchPage.model_validate(raw_page).model_dump(mode='json')
+        result['summary'] = raw_page.get('summary', {})
+        logger.info('retrieval intent=%s matches=%s samples=%s duration_ms=%.1f', plan.intent,
+                    result['summary'].get('total'), result['summary'].get('samples'),
+                    (perf_counter()-query_started)*1000)
+        result['suggestions'] = []
         result.update(status='answered', filters=page['applied_filters'], items=page['items'], has_more=page['has_more'])
         if plan.filters.limit > MAX_RESULTS:
             result['warnings'].append(f'За один запрос в ответ включается не более {MAX_RESULTS} измерений.')
         rows = page['items']
+        focus = ''
+        if plan.intent in ('profile', 'compound', 'properties', 'sources'):
+            candidates = result['summary'].get('candidates', [])
+            ids = [row['sample']['uid'] for row in rows if row['sample']]
+            if not rows and params.q:
+                ids = [s['uid'] for s in candidates[:params.limit]]
+            profiles = {uid: self.search.profile(uid) for uid in ids}
+            result['summary']['profiles'] = profiles
+            if len(profiles) == 1:
+                focus = profile_fact(next(iter(profiles.values())), question, plan.intent)
+            if profiles and not rows and not any((params.property, params.medium, params.unit,
+                                                   params.temperature_min is not None, params.temperature_max is not None)):
+                result.update(status='answered', answer=focus or 'Образец найден. Привязанных измерений пока нет.',
+                              answer_mode='template')
+                return result
         if not rows:
+            if params.q and result['summary'].get('candidates'):
+                result['warnings'].append('Название найдено. Откройте карточку, чтобы проверить другие свойства и условия.')
             result.update(status='empty', answer='По указанным условиям измерения не найдены.', answer_mode='template')
             return result
-        # Bound context size; complete source records remain in result['items'].
-        facts = [{k: row[k] for k in ('measurement_uid', 'sample', 'sample_name_reported',
-                  'property_code', 'value', 'unit', 'normalization_status', 'is_calculated')}
-                 for row in rows]
         property_names = {p['code']: p.get('name') or p['code'] for p in capabilities['properties']}
-        for fact, row in zip(facts, rows):
-            fact['display_name'] = display_name(row)
-            fact['property_name'] = property_names.get(row['property_code'], row['property_code'])
-            fact['display_value'] = format(row['value'], '.8g') if row['value'] is not None else 'не указано'
-            fact['conditions'] = [{k: c.get(k) for k in ('medium', 'temperature_c')} for c in row['conditions']]
-            fact['catalog_evidence'] = [{k: e.get(k) for k in ('name', 'match_type', 'reference_match_type')}
-                                        for e in row['catalog_evidence'][:5]]
-        ids = {row['measurement_uid'] for row in rows}
-        schema = AnswerDraft.model_json_schema()
-        schema['properties']['results'].update(minItems=len(rows), maxItems=len(rows))
-        schema['$defs']['EvidenceAnswer']['properties']['measurement_uid']['enum'] = sorted(ids)
+        result['answer'] = '\n'.join(evidence_line(row, property_names.get(row['property_code'])) for row in rows)
+        sample = next((r['sample'] for r in rows if r['sample']), None)
+        if sample:
+            result['suggestions'] = [f"Какие свойства известны для {sample['name']}?",
+                                     f"Покажи источники для {sample['name']}"]
         try:
-            raw = self.llm.chat([
-                {'role': 'system', 'content': ANSWER_PROMPT},
-                {'role': 'user', 'content': json.dumps({'question': question, 'has_more': page['has_more'],
-                                                       'measurements': facts}, ensure_ascii=False)},
-            ], schema)
-            draft = AnswerDraft.model_validate_json(raw)
-            descriptions = {entry.measurement_uid: entry.text for entry in draft.results}
-            if set(descriptions) != ids or len(draft.results) != len(ids):
-                raise ValueError('Invalid evidence references')
-            for row in facts:
-                required = (row['display_name'], row['property_name'], row['display_value'],
-                            row['unit'] or '', f"[{row['measurement_uid']}]")
-                if not all(value in descriptions[row['measurement_uid']] for value in required):
-                    raise ValueError('Missing evidence name, property, value, unit or reference')
-            answer = '\n'.join(descriptions[row['measurement_uid']] for row in rows)
-            cited = re.findall(r'\[((?:legacy|pav96):[^\]]+)\]', answer)
-            if any(uid not in ids for uid in cited):
-                raise ValueError('Invented evidence reference')
-            result.update(answer=answer, answer_mode='llm')
-        except (LLMError, ValidationError, ValueError) as exc:
-            logger.warning('answer_fallback reason=%s', str(exc) if type(exc) is ValueError else type(exc).__name__)
-            result.update(answer='\n'.join(evidence_line(row, property_names.get(row['property_code']))
-                                          for row in rows), answer_mode='template')
-            result['warnings'].append('Ответ модели не прошёл проверку или недоступен; показаны данные графа.')
+            result['introduction'] = introduction(self.llm, question, rows, result['summary'], filters)
+            result['answer_mode'] = 'llm'
+        except (LLMError, ValueError):
+            result.update(answer_mode='template', introduction=f'Показываю измерения из базы ({len(rows)}).')
+            result['warnings'].append('Вступление модели недоступно. Данные и источники получены из графа.')
+        if focus:
+            result['introduction'] = focus + '\n' + result['introduction']
+            result['answer'] = focus + '\n' + result['answer']
         if result['has_more']:
             result['answer'] += '\nПоказана часть найденных измерений.'
         logger.info('pipeline returned=%s answer_mode=%s duration_ms=%.1f', len(rows), result['answer_mode'],

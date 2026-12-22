@@ -3,6 +3,10 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class SearchParams(BaseModel):
+    sample: str | None = Field(None, max_length=200)
+    source: str | None = Field(None, max_length=300)
+    uid: str | None = Field(None, max_length=200)
+    distinct_samples: bool = False
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True,
                               allow_inf_nan=False)
 

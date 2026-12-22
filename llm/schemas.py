@@ -13,17 +13,18 @@ class Contract(BaseModel):
 class Filters(Contract):
     # Required nullable fields make omissions visible instead of supplying hidden defaults.
     q: str | None = Field(description='Необязательный фильтр по явно названному веществу/продукту. Без названия ищем по всем веществам: null. Не свойство и не число результатов.', min_length=1, max_length=200)
-    property: str | None = Field(description='Код одного свойства из capabilities, например cmc для ККМ; иначе null.')
+    property: str | None = Field(description='Код одного свойства из capabilities, например CMC для ККМ; иначе null.')
     unit: str | None = Field(description='Явно указанная единица значения, например mol/L; без преобразования; иначе null.')
     value_min: float | None = Field(description='Нижняя включительная граница значения свойства; иначе null.')
     value_max: float | None = Field(description='Верхняя включительная граница: не выше 0,001 mol/L означает 0.001; иначе null.')
     medium: str | None = Field(description='Только отдельно заданная среда из capabilities, например water для «в воде»; иначе null. «Нефть–вода» в названии свойства не задаёт medium.')
     temperature_min: float | None = Field(description='Нижняя граница температуры, °C; иначе null.')
     temperature_max: float | None = Field(description='Верхняя граница температуры, °C; иначе null.')
-    limit: int = Field(description='Число результатов: по умолчанию 3, слово три означает 3.', ge=1, le=100)
+    limit: int = Field(description='Число результатов: по умолчанию 10, слово три означает 3.', ge=1, le=100)
 
 
 class SearchPlan(Contract):
+    intent: Literal['measurements', 'samples', 'profile', 'compound', 'properties', 'sources'] = 'measurements'
     action: Literal['search', 'clarify']
     filters: Filters | None
     clarification: str | None
@@ -37,15 +38,6 @@ class SearchPlan(Contract):
         if self.action == 'clarify' and (not self.clarification or self.filters is not None or self.reason is None):
             raise ValueError('clarify требует reason, вопрос уточнения и filters=null')
         return self
-
-
-class EvidenceAnswer(Contract):
-    measurement_uid: str
-    text: str = Field(min_length=1, max_length=1500)
-
-
-class AnswerDraft(Contract):
-    results: list[EvidenceAnswer] = Field(min_length=1, max_length=5)
 
 
 def validate_clarification(text: str):
@@ -87,7 +79,7 @@ def validate_filters(filters: Filters, question: str, capabilities: dict):
     if any(not any(matches(v, n) for n in numbers) for v in numeric if v is not None):
         raise ValueError('Модель добавила числовое ограничение, которого нет в вопросе')
     # A default page size must not accidentally "explain" a lost property threshold.
-    explicit_count = re.search(rf'(?<!\w){filters.limit}\s+(?:измерен|результат|запис|пример)', text)
+    explicit_count = re.search(rf'(?<!\w){filters.limit}\s+(?:различных\s+)?(?:измерен|результат|запис|пример|пав|образц|веществ)', text)
     accounted = numeric + ([filters.limit] if explicit_count else [])
     if any(not any(matches(n, v) for v in accounted if v is not None) for n in numbers):
         raise ValueError('Не все числа вопроса учтены в фильтрах; требуется уточнение')

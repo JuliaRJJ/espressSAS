@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from graph_search.models import SearchParams
+from graph_search.models import SearchPage, SearchParams
 from llm.client import LLMError
 from llm.schemas import Filters, SearchPlan, validate_clarification, validate_filters
 from rag.main import app
@@ -37,48 +37,54 @@ def measurement(uid='legacy:Measurement:1', calculated=False):
 
 
 QUESTION = 'Найди три измерения ККМ не выше 0,001 mol/L в воде при 20–30 °C'
-GOOD_ANSWER = json.dumps({'results': [{'measurement_uid': 'legacy:Measurement:1',
-                         'text': 'Demo: cmc = 0.001 mol/L при 25 °C [legacy:Measurement:1]'}]})
+GOOD_ANSWER = json.dumps({
+    'opening': 'Нашлось одно измерение при 20–30 °C.',
+    'note': 'Раскройте строку измерения, чтобы проверить условия и исходную запись.',
+    'follow_up': 'Хотите посмотреть источники этих данных?',
+})
 
 
 class PipelineTests(unittest.TestCase):
     def setUp(self):
         self.llm = Mock()
         self.search = Mock()
-        self.page = {'items': [measurement()], 'has_more': False,
+        self.page = {'limit': 3, 'offset': 0, 'items': [measurement()], 'has_more': False,
                      'applied_filters': {'property': 'cmc', 'unit': 'mol/L', 'limit': 3}}
-        self.search.get.side_effect = lambda path, params=None: CAPABILITIES if path == '/capabilities' else self.page
-        self.pipeline = Pipeline(self.llm, self.search)
+        self.search.capabilities.return_value = CAPABILITIES
+        self.search.measurements.return_value = self.page
+        self.pipeline = Pipeline(search=self.search, llm=self.llm)
 
     def test_full_path_returns_evidence_and_applied_filters(self):
         self.llm.chat.side_effect = [plan(), GOOD_ANSWER]
         result = self.pipeline.run(QUESTION)
         self.assertEqual(result['status'], 'answered')
         self.assertEqual(result['answer_mode'], 'llm')
-        self.assertEqual(result['items'], self.page['items'])
+        self.assertEqual(result['items'], SearchPage.model_validate(self.page).model_dump(mode='json')['items'])
         self.assertEqual(result['filters'], self.page['applied_filters'])
-        self.assertEqual(self.search.get.call_args.args[1]['value_max'], .001)
+        self.assertEqual(self.search.measurements.call_args.args[0].value_max, .001)
 
     def test_clarification_does_not_run_graph_search(self):
         self.llm.chat.return_value = SearchPlan(action='clarify', filters=None, reason='missing_threshold',
                                                 clarification='Какой порог ККМ?').model_dump_json()
         result = self.pipeline.run('Найди ПАВы с низкой ККМ')
         self.assertEqual(result['status'], 'clarification')
-        self.search.get.assert_called_once_with('/capabilities')
+        self.search.capabilities.assert_called_once_with()
+        self.search.measurements.assert_not_called()
 
     def test_lost_numeric_filter_is_repaired_before_search(self):
         self.llm.chat.side_effect = [plan(value_max=None), plan(), GOOD_ANSWER]
         result = self.pipeline.run(QUESTION)
         self.assertEqual(result['status'], 'answered')
         self.assertEqual(self.llm.chat.call_count, 3)
-        self.assertEqual(self.search.get.call_count, 2)
+        self.search.measurements.assert_called_once()
 
     def test_invalid_json_never_becomes_an_unfiltered_search(self):
         self.llm.chat.return_value = '{invalid'
         result = self.pipeline.run(QUESTION)
         self.assertEqual(result['status'], 'clarification')
         self.assertEqual(self.llm.chat.call_count, 2)
-        self.search.get.assert_called_once_with('/capabilities')
+        self.search.capabilities.assert_called_once_with()
+        self.search.measurements.assert_not_called()
 
     def test_empty_results_skip_answer_generation(self):
         self.page['items'] = []
@@ -96,7 +102,7 @@ class PipelineTests(unittest.TestCase):
         self.llm.chat.side_effect = [invented, repaired]
         result = self.pipeline.run('Найди измерения ККМ для UnknownName')
         self.assertEqual(result['status'], 'empty')
-        self.assertEqual(self.search.get.call_args.args[1]['q'], 'UnknownName')
+        self.assertEqual(self.search.measurements.call_args.args[0].q, 'UnknownName')
 
     def test_invented_requirement_to_name_a_substance_is_repaired(self):
         refusal = SearchPlan(action='clarify', filters=None, reason='ambiguous_property', clarification=
@@ -105,7 +111,7 @@ class PipelineTests(unittest.TestCase):
         result = self.pipeline.run(QUESTION)
         self.assertEqual(result['status'], 'answered')
         self.assertEqual(self.llm.chat.call_count, 3)
-        self.assertIsNone(self.search.get.call_args.args[1].get('q'))
+        self.assertIsNone(self.search.measurements.call_args.args[0].q)
 
     def test_clarification_can_ask_for_a_property_name(self):
         validate_clarification('Укажите название свойства: ККМ или межфазное натяжение?')
@@ -117,7 +123,8 @@ class PipelineTests(unittest.TestCase):
         self.assertIn('pH', result['answer'])
         self.assertIn('солёности', result['answer'])
         self.assertNotIn('якобы', result['answer'])
-        self.search.get.assert_called_once_with('/capabilities')
+        self.search.capabilities.assert_called_once_with()
+        self.search.measurements.assert_not_called()
 
     def test_bad_citations_missing_values_or_model_failure_use_graph_fallback(self):
         bad_answers = [json.dumps({'results': [{'measurement_uid': 'fake', 'text': 'Invented'}]}),
@@ -133,7 +140,7 @@ class PipelineTests(unittest.TestCase):
                 self.assertTrue(result['warnings'])
 
     def test_missing_or_changed_names_properties_and_units_use_graph_fallback(self):
-        text = json.loads(GOOD_ANSWER)['results'][0]['text']
+        text = 'Demo: cmc = 0.001 mol/L'
         for missing in ('Demo', 'cmc', 'mol/L'):
             with self.subTest(missing=missing):
                 bad = json.dumps({'results': [{'measurement_uid': 'legacy:Measurement:1',
@@ -156,7 +163,7 @@ class PipelineTests(unittest.TestCase):
         self.page['has_more'] = True
         self.llm.chat.side_effect = [plan(limit=100), GOOD_ANSWER]
         result = self.pipeline.run(QUESTION.replace('три', '100'))
-        self.assertEqual(self.search.get.call_args.args[1]['limit'], 5)
+        self.assertEqual(self.search.measurements.call_args.args[0].limit, 10)
         self.assertTrue(result['warnings'])
         self.assertIn('часть', result['answer'])
 
@@ -188,6 +195,9 @@ class PipelineTests(unittest.TestCase):
 class RagHttpTests(unittest.TestCase):
     def setUp(self):
         self.pipeline = Mock()
+        store = patch('rag.main.GraphStore')
+        store.start()
+        self.addCleanup(store.stop)
         factory = patch('rag.main.Pipeline', return_value=self.pipeline)
         factory.start()
         self.addCleanup(factory.stop)

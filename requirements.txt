@@ -4,3 +4,6 @@ fastapi==0.168.3
 uvicorn==0.58.0
 pydantic==2.14.4
 httpx2==2.18.1
+
+XlsxWriter==3.2.5
+rdkit==2025.9.3
