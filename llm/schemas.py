@@ -13,7 +13,7 @@ class Contract(BaseModel):
 class Filters(Contract):
     # Required nullable fields make omissions visible instead of supplying hidden defaults.
     q: str | None = Field(description='Необязательный фильтр по явно названному веществу/продукту. Без названия ищем по всем веществам: null. Не свойство и не число результатов.', min_length=1, max_length=200)
-    property: str | None = Field(description='Код одного свойства из capabilities, например CMC для ККМ; иначе null.')
+    property: str | None = Field(description='Код одного свойства из capabilities, например cmc для ККМ; иначе null.')
     unit: str | None = Field(description='Явно указанная единица значения, например mol/L; без преобразования; иначе null.')
     value_min: float | None = Field(description='Нижняя включительная граница значения свойства; иначе null.')
     value_max: float | None = Field(description='Верхняя включительная граница: не выше 0,001 mol/L означает 0.001; иначе null.')

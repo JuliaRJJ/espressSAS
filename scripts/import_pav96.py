@@ -166,6 +166,11 @@ def build_catalog(rows, baseline):
                         p.edge(evidence, 'HAS_REPORTED_VALUE', ('ReportedValue', reported))
         except (ValueError, KeyError) as e:
             raise ValueError(f'CSV line {line}: {e}') from e
+    # One edge per route, independent of the number of CSV evidence rows.
+    for route in baseline.tables['routes']:
+        if route.get('catalog_row') is not None:
+            p.edge(('CatalogEntry', f"pav96:catalog:{route['catalog_row']}"), 'HAS_ROUTE',
+                   ('Route', legacy('Route', route['id'])))
     p.validate(baseline.plan)
     return p, dict(rows=len(rows), record_kinds=dict(kinds),
                    reused_legacy_measurements=len(reused), new_measurements=len(added), graph=p.counts())

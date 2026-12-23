@@ -85,7 +85,17 @@ def build_legacy(tables):
         p.edge(('ParameterSet', uid), 'FROM_RECORD', ('RawRecord', legacy('RawRecord', row['raw_record_id'])))
         if row['sample_id'] is not None:
             p.edge(('ParameterSet', uid), 'HAS_SAMPLE', ('Sample', legacy('Sample', row['sample_id'])))
+    keys = {c['id']: c.get('inchi_key_full') for c in tables['compounds']}
     for row in tables['routes']:
+        if 'compound_match_status' in row:
+            exact = row['compound_match_status'] == 'exact_inchi_key'
+            if exact != (row['compound_id'] is not None) or (exact and (
+                    not row.get('product_inchi_key_full') or
+                    keys.get(row['compound_id']) != row['product_inchi_key_full'])):
+                raise ValueError(f"Unverified product for route {row['id']}")
+            if not all(row.get(k) for k in ('route_id', 'catalog_row', 'source_id', 'raw_record_id')):
+                raise ValueError(f"Incomplete references for route {row['id']}")
+        link('Route', row, 'raw_record_id', 'RawRecord', 'FROM_RECORD')
         link('Route', row, 'compound_id', 'Compound', 'PRODUCES')
         link('Route', row, 'source_id', 'Source', 'REPORTED_IN')
     p.validate()

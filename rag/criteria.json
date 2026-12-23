@@ -1,0 +1,9 @@
+{
+  "ift_max_mn_m": null,
+  "pour_point_max_c": null,
+  "salinity_tolerance_percent": 0,
+  "temperature_tolerance_c": 0,
+  "ranking_metric": "min",
+  "minimum_series_points": 3,
+  "allow_extrapolation": true
+}

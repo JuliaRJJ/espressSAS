@@ -46,3 +46,21 @@ class Ollama:
         if result.get('done_reason') == 'length' or not result.get('message', {}).get('content'):
             raise LLMError('Модель не завершила ответ; сократите запрос')
         return result['message']['content']
+
+    def stream(self, messages, schema):
+        """Read structured Ollama output without buffering an entire answer."""
+        body = json.dumps(dict(model=self.model, messages=messages, format=schema,
+                              think=False, stream=True, options=dict(num_ctx=self.context,
+                              num_predict=1400, temperature=0.25))).encode()
+        req = Request(self.url+'/api/chat', data=body,headers={'Content-Type':'application/json'})
+        try:
+            with self.http.open(req, timeout=self.timeout) as response:
+                for line in response:
+                    packet=json.loads(line)
+                    if packet.get('error'):
+                        raise LLMError('Ошибка генерации')
+                    yield packet.get('message',{}).get('content','')
+                    if packet.get('done'):
+                        return
+        except (OSError,ValueError) as exc:
+            raise LLMError('Модель недоступна') from exc

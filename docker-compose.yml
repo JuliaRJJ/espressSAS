@@ -11,7 +11,15 @@ services:
       OLLAMA_KEEP_ALIVE: "30m"
       OLLAMA_NUM_PARALLEL: "1"
       OLLAMA_MAX_LOADED_MODELS: "1"
+    devices:
+      - /dev/nvidia0:/dev/nvidia0
+      - /dev/nvidiactl:/dev/nvidiactl
+      - /dev/nvidia-uvm:/dev/nvidia-uvm
     volumes:
+      - /usr/lib/x86_64-linux-gnu/libcuda.so.1:/usr/lib/x86_64-linux-gnu/libcuda.so.1:ro
+      - /usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1:/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.1:ro
+      - /usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1:/usr/lib/x86_64-linux-gnu/libnvidia-ptxjitcompiler.so.1:ro
+      - /usr/lib/x86_64-linux-gnu/libnvidia-gpucomp.so.${NVIDIA_DRIVER_VERSION:-580.196.07}:/usr/lib/x86_64-linux-gnu/libnvidia-gpucomp.so.${NVIDIA_DRIVER_VERSION:-580.196.07}:ro
       - ollama_data:/root/.ollama
     healthcheck:
       test: ["CMD", "ollama", "list"]
@@ -37,10 +45,10 @@ services:
 
   neo4j:
     image: neo4j:2026.11.0
-    restart: unless-stopped
+    restart: "${GRAPH_RESTART:-unless-stopped}"
     ports:
-      - "127.0.0.1:7474:7474"
-      - "127.0.0.1:7687:7687"
+      - "127.0.0.1:${GRAPH_HTTP_PORT:-7474}:7474"
+      - "127.0.0.1:${GRAPH_BOLT_PORT:-7687}:7687"
     environment:
       NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?Set NEO4J_PASSWORD in .env}
       NEO4J_server_memory_heap_initial__size: 512m
@@ -56,4 +64,5 @@ services:
       start_period: 30s
 volumes:
   neo4j_data:
+    name: ${GRAPH_VOLUME:-espresssas-v2_neo4j_data}
   ollama_data:

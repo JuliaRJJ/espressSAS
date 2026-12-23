@@ -27,8 +27,47 @@ dd { margin:0; min-width:0; }
 img,svg { display:block; max-width:100%; height:auto; margin:8px auto; }
 dialog { border:0; border-radius:14px; padding:18px; width:min(840px,96vw); background:#f5f7fa; }
 dialog::backdrop { background:#172a4866; }
-dialog form { text-align:right; }
+dialog {overscroll-behavior:contain;overflow-anchor:none}
 select,input { font:inherit; border:1px solid #b6c4d7; padding:5px; border-radius:5px; max-width:100%; background:white; }
 input[type=number] { width:92px; }
 .badge { padding:3px 8px; font-size:13px; border-radius:6px; background:#edf3ff; color:#214880; }
 @media(max-width:600px){article{padding:12px} th,td{padding:7px} .scroll table{min-width:500px} dialog{padding:10px} }
+.study td:first-child {white-space:normal;min-width:140px}
+.study label {font-weight:400;font-size:12px;margin:0}
+.study-tools {display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:#2154bd}
+.study-tools button {margin:0;font-size:14px;text-align:left;padding:6px 10px}
+.study-tools details[open] {width:100%}
+.track {flex:1;background:#e8eef6;border-radius:6px}
+.bar {height:12px;background:#3566bc;border-radius:6px}
+#result article>button {margin-top:12px}
+main {max-width:1060px}
+main>h1,main>.hint,#form,#status {max-width:812px;margin-left:auto;margin-right:auto}
+#result {border:0;padding:0}
+#result>section {background:white;border:1px solid #dae2ed;border-radius:16px;padding:24px;margin:18px 0}
+#result h2,dialog h2 {font-size:21px;margin:0 0 16px}
+#result .analysis {border-top:4px solid #2356b7;line-height:1.75}
+#result aside:not(:empty) {padding:14px 18px;background:#fff7e6;border-radius:10px;color:#75490e;font-size:15px}
+aside p {margin:4px 0}
+p:empty,.flex:empty {display:none}
+.next button.light {display:block;text-align:left;width:100%;margin:7px 0!important;padding:12px!important}
+.next button:after {content:' →'}
+dialog {width:min(980px,96vw);max-height:90vh}
+.modal-actions {display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;position:sticky;top:0;z-index:3;background:#f5f7fa;padding:4px}
+.tabbar {border-bottom:1px solid #dfe6ef;padding:8px 0}
+button.tab {background:#f2f5fa;color:#374d69}
+button.tab[aria-pressed=true] {background:#214fa5;color:white}
+details {margin:12px 0;border-left:3px solid #d6e0ef;padding:6px 6px 6px 14px}
+details[open] {border-left-color:#4f79c9}
+details[open]>summary {color:#214fa5;font-weight:650}
+details details {margin-left:10px;background:#f5f8fc}
+summary {overflow-anchor:none}
+.study td:first-child {min-width:155px}
+.study td {min-width:74px}
+.study th {font-size:13px}
+.study tr.clickable:hover {background:#ebf3ff}
+#result article {padding:16px;border-color:#e4ebf3}
+@media(max-width:650px){#result>section{padding:14px}main{padding:0 10px}#result article{padding:8px}dialog article{padding:10px}}
+.structures > div{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}.structures img{display:block;max-width:100%}.record{overflow-wrap:anywhere}
+
+#profile [data-back]{margin-right:auto}
+.modal-actions [hidden]{display:none}

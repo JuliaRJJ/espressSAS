@@ -17,3 +17,4 @@ CREATE INDEX compound_inchikey IF NOT EXISTS FOR (n:Compound) ON (n.inchikey);
 CREATE INDEX source_identifier IF NOT EXISTS FOR (n:Source) ON (n.identifier_key);
 CREATE INDEX measurement_filter IF NOT EXISTS FOR (n:Measurement) ON (n.normalized_unit, n.normalized_value);
 CREATE INDEX condition_temperature IF NOT EXISTS FOR (n:Condition) ON (n.temperature_c);
+CREATE INDEX route_catalog_row IF NOT EXISTS FOR (r:Route) ON (r.catalog_row);

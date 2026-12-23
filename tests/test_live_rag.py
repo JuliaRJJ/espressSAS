@@ -58,6 +58,15 @@ class LiveRagTests(unittest.TestCase):
                 self.assertEqual(result['status'], case['status'], result)
                 for key, value in case.get('filters', {}).items():
                     self.assertEqual(result['filters'].get(key), value, (key, result))
+                if case.get('research'):
+                    self.assertTrue(result['research'])
+                    if case['status']=='answered':
+                        self.assertTrue(result['items'])
+                        for g in result['items']:
+                            self.assertEqual({r['code'] for r in g['rows']},set(case['filters']['codes']))
+                    else:
+                        self.assertFalse(result['items'])
+                    continue
                 if case['status'] == 'clarification':
                     self.assertEqual(result['plan']['action'], 'clarify')
                     self.assertEqual(result['plan']['reason'], case['reason'])

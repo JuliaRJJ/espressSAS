@@ -45,6 +45,29 @@ def row(**overrides):
 
 
 class ImportTests(unittest.TestCase):
+    def test_routes_keep_catalog_and_source_even_without_exact_product(self):
+        data = baseline()
+        route = data.tables['routes'][0]
+        route.update(route_id='r1', catalog_row=2, raw_record_id=1,
+                     compound_match_status='representative_only', compound_id=None)
+        data.plan = build_legacy(data.tables)
+        catalog, _ = build_catalog([row()], data)
+        self.assertEqual(len(catalog.edges['CatalogEntry', 'HAS_ROUTE', 'Route']), 1)
+        self.assertEqual(len(data.plan.edges['Route', 'FROM_RECORD', 'RawRecord']), 1)
+        self.assertEqual(len(data.plan.edges['Route', 'REPORTED_IN', 'Source']), 1)
+        self.assertFalse(data.plan.edges['Route', 'PRODUCES', 'Compound'])
+        with self.assertRaisesRegex(ValueError, 'Missing endpoint'):
+            build_catalog([row(catalog_row='3')], data)
+        route['compound_id'] = 1
+        with self.assertRaisesRegex(ValueError, 'Unverified product'):
+            build_legacy(data.tables)
+        route.update(compound_match_status='exact_inchi_key', product_inchi_key_full='A')
+        data.tables['compounds'][0]['inchi_key_full'] = 'B'
+        with self.assertRaisesRegex(ValueError, 'Unverified product'):
+            build_legacy(data.tables)
+        route['product_inchi_key_full'] = 'B'
+        self.assertEqual(len(build_legacy(data.tables).edges['Route', 'PRODUCES', 'Compound']), 1)
+
     def test_numeric_and_boolean_validation(self):
         self.assertEqual(number('1,25e-3'), .00125)
         self.assertIsNone(number(''))

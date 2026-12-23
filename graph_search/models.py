@@ -83,6 +83,7 @@ class Measurement(BaseModel):
     property_code: str
     value: float | None
     unit: str | None
+    value_cat: str | None = None
     normalization_status: str | None
     is_calculated: bool | None
     record_kind: str | None

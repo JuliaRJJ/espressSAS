@@ -48,10 +48,12 @@ def align_filters(plan, question, capabilities):
     if f.property and f.property.casefold() in codes:
         prop = codes[f.property.casefold()]
         f.property = prop['code']
+        if 'mol/L' in prop['units'] and (f.unit or '').casefold() in ('моль/л','mol/l','м','m'):
+            f.unit='mol/L'
         if 'M' in prop['units'] and (f.unit or '').casefold() in ('моль/л', 'mol/l', 'м'):
             f.unit = 'M'
     if f.unit and f.value_min is None and f.value_max is None:
-        explicit = r'(?<!\w)(?:M|М|mol/l|моль/л)(?!\w)' if f.unit == 'M' else re.escape(f.unit)
+        explicit = r'(?<!\w)(?:M|М|mol/l|моль/л)(?!\w)' if f.unit in ('M','mol/L') else re.escape(f.unit)
         if not re.search(explicit, question, re.I):
             f.unit = None
     product = PRODUCT.search(question)

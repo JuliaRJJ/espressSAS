@@ -6,3 +6,6 @@ __pycache__/
 reports/
 data/*
 !data/.gitkeep
+
+data_old/
+full_prototype_data/

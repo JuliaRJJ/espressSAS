@@ -54,7 +54,7 @@ class ExploreTests(unittest.TestCase):
         self.assertTrue(self.get('/explore', q='SDS')['items'])
 
     def test_filtered_counts_and_page(self):
-        args = dict(property='CMC', temperature_min=20, temperature_max=30)
+        args = dict(property='cmc', temperature_min=20, temperature_max=30)
         sample = 'legacy:Sample:579'
         summary = self.get('/explore', limit=5, **args)['summary']
         self.assertEqual((summary['matching'][sample], summary['totals'][sample]), (27,42))

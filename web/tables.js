@@ -1,26 +1,8 @@
-import {button,el,section,fields,source,json,flex,link} from './api.js';
-import {medium,title,unit,num,flag,prop} from './formatters.js';
+import {button,el,flex} from './api.js';
+import {medium,unit,num} from './formatters.js';
 import {stats} from './charts.js';
+import {measurementView} from './details.js';
 import {downloads} from './export.js';
-
-function record(r){
-  const box=el('div');
-  box.append(el('strong',title(r)),fields({[prop(r.property_code)]:num(r.value)+' '+unit(r.unit),
-    'Расчётное значение':flag(r.is_calculated),'Тип записи':r.record_kind==='measurement'?'Измерение':r.record_kind,
-    'ID измерения':r.measurement_uid,'ID образца':r.sample?.uid}));
-  if(!r.conditions.length)box.append(el('p','Условия не указаны.'));
-  for(const c of r.conditions)box.append(fields({'Температура, °C':num(c.temperature_c),'Среда':medium(c.medium),
-    'Добавки':c.additives_raw,'Солёность, мг/л':num(c.salinity_mg_l),'pH':num(c.ph),'ID условий':c.uid}));
-  const refs=el('div');
-  for(const s of r.sources)refs.append(flex(source(s),el('span',s.title||s.uid,'note')));
-  if(!r.sources.length)refs.append(el('p','Источник не указан'));
-  refs.append(fields({'Обозначение в источнике':r.source_locator,'Исходные значения':r.reported_values.map(v=>
-    [v.raw_value,v.raw_unit].filter(Boolean).join(' ')).join(' · ')}));
-  for(const c of r.catalog_evidence)refs.append(fields({'Каталог ПАВ96':link(c.name||c.uid,c.source_url),
-    'Тип совпадения':c.match_type,'Связь с источником':c.reference_match_type,'Запись':c.source_locator}));
-  box.append(section('Источники и данные измерения',refs,true),section('Исходная запись JSON',json(r)));
-  return box;
-}
 
 export function table(rows){
   const container=el('div');
@@ -38,7 +20,7 @@ export function table(rows){
   controls.append(select,low,high,calc);
   const join=(r,k,fmt)=>r.conditions.map(c=>fmt(c[k])).join(' / ')||'—';
   const columns=[
-    ['Значение',r=>num(r.value)+' '+unit(r.unit),r=>r.value],
+    ['Значение',r=>r.value_cat||num(r.value)+' '+unit(r.unit),r=>r.value],
     ['°C',r=>join(r,'temperature_c',num),r=>r.conditions[0]?.temperature_c],
     ['Среда',r=>join(r,'medium',medium)],
     ['Добавки',r=>join(r,'additives_raw',v=>v||'—')],
@@ -74,7 +56,7 @@ export function table(rows){
         if(extra){extra.remove();extra=null;}
         else {
           extra=body.insertRow(tr.sectionRowIndex+1);
-          const cell=extra.insertCell();cell.colSpan=columns.length;cell.className='expanded';cell.append(record(r));
+          const cell=extra.insertCell();cell.colSpan=columns.length;cell.className='expanded';cell.append(measurementView(r));
         }
         toggleBtn.textContent=(extra?'▾ ':'▸ ')+columns[0][1](r);
         toggleBtn.setAttribute('aria-expanded',!!extra);tr.classList.toggle('active',!!extra);
@@ -83,7 +65,7 @@ export function table(rows){
       toggleBtn.setAttribute('aria-expanded','false');
       tr.insertCell().append(toggleBtn);
       for(const [,fmt] of columns.slice(1))tr.insertCell().textContent=fmt(r);
-      tr.onclick=toggle;
+      tr.onclick=e=>{if(!e.target.closest('button,a,input,label'))toggle();};
     }
     const scroll=el('div',null,'scroll');scroll.append(grid);
     display.append(scroll);

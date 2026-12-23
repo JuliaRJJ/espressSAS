@@ -33,7 +33,7 @@ curl http://localhost:8080/search/health
 curl http://localhost:8080/properties
 curl -G http://localhost:8080/measurements --data-urlencode 'q=Tween'
 curl -G http://localhost:8080/measurements \
-  --data-urlencode 'property=CMC' --data-urlencode 'unit=M' \
+  --data-urlencode 'property=cmc' --data-urlencode 'unit=mol/L' \
   --data-urlencode 'value_max=0.001' --data-urlencode 'medium=water' \
   --data-urlencode 'temperature_min=20' --data-urlencode 'temperature_max=30'
 ```

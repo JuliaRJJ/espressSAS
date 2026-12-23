@@ -17,10 +17,10 @@ MAX_RESULTS = 10
 CLARIFICATIONS = {
     'missing_threshold': 'Укажите числовой порог и единицу вместо «низкая/высокая». Например, для ККМ: не выше 0,001 mol/L.',
     'missing_unit': 'В каких единицах задано значение свойства? Укажите единицу вместе с числовой границей.',
-    'multiple_properties': 'Поиск по нескольким свойствам одновременно пока не поддерживается. Какое одно свойство искать? Можно отправить отдельный запрос для каждого.',
-    'unsupported_condition': 'Фильтры по солёности, pH и расчётности пока не поддерживаются. Можно искать по названию, одному свойству, диапазону значений, среде и температуре. Выполнить поиск без неподдерживаемых условий?',
-    'synthesis': 'Поиск маршрутов синтеза, реагентов и условий получения пока не реализован. Можно найти измерения свойств этого ПАВа. Какое свойство искать?',
-    'unsupported_operation': 'Этот вид запроса пока не поддерживается: доступны измерения одного свойства без сравнения, прогнозов, агрегатов и пересчёта единиц. Какое свойство и условия измерения искать? Границы диапазонов включительные.',
+    'multiple_properties': 'Уточните сочетание свойств и задайте числовые границы с единицами.',
+    'unsupported_condition': 'Не удалось распознать все условия. Укажите свойство, для солёности добавьте г/л или мг/л, для pH укажите число.',
+    'synthesis': 'Уточните название ПАВ для поиска маршрутов синтеза.',
+    'unsupported_operation': 'Не удалось однозначно определить операцию. Уточните цель и условия поиска.',
     'invalid_request': 'Не удалось однозначно разобрать условия. Укажите нужное свойство или температуру, единицы и числовые границы. Название вещества необязательно.',
 }
 
@@ -28,7 +28,7 @@ CLARIFICATIONS = {
 def clarification_message(reason, capabilities):
     if reason == 'ambiguous_property':
         choices = [p.get('name') or p['code'] for p in capabilities['properties']
-                   if p['code'] in ('CMC', 'IFT_oil_water', 'AW_ST_CMC')]
+                   if p['code'] in ('cmc', 'oil_water_ift', 'air_water_tension_at_cmc')]
         return 'Какое свойство искать? ' + ('Доступны, например: ' + '; '.join(choices) + '.' if choices else 'Укажите его название.')
     return CLARIFICATIONS[reason]
 
@@ -89,7 +89,7 @@ class Pipeline:
         return SearchPlan(action='clarify', filters=None, reason='invalid_request',
                           clarification=CLARIFICATIONS['invalid_request'])
 
-    def run(self, question):
+    def run(self, question, *, narrate=True):
         start = perf_counter()
         capabilities = self.search.capabilities()
         doi = DOI.search(question)
@@ -142,6 +142,9 @@ class Pipeline:
             return result
         property_names = {p['code']: p.get('name') or p['code'] for p in capabilities['properties']}
         result['answer'] = '\n'.join(evidence_line(row, property_names.get(row['property_code'])) for row in rows)
+        if not narrate:
+            result.update(answer_mode='template',introduction=focus or '')
+            return result
         sample = next((r['sample'] for r in rows if r['sample']), None)
         if sample:
             result['suggestions'] = [f"Какие свойства известны для {sample['name']}?",

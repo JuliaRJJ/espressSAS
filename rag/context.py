@@ -9,8 +9,8 @@ def introduction(llm, question, rows, summary, filters):
     shown = Counter(r['sample']['uid'] for r in rows if r['sample'])
     total = summary.get('total', len(rows))
     count = summary.get('samples', len(shown))
-    topic = {'CMC': ' ККМ', 'IFT_oil_water': ' межфазного натяжения',
-             'AW_ST_CMC': ' поверхностного натяжения при ККМ'}.get(filters.get('property'), '')
+    topic = {'cmc': ' ККМ', 'oil_water_ift': ' межфазного натяжения',
+             'air_water_tension_at_cmc': ' поверхностного натяжения при ККМ'}.get(filters.get('property'), '')
     lo, hi = filters.get('temperature_min'), filters.get('temperature_max')
     if lo is not None and hi is not None:
         topic += f' при {lo:g} °C' if lo == hi else f' при {lo:g}–{hi:g} °C'

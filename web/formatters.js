@@ -22,6 +22,7 @@ const names={
  stability_profile:'Профиль стабильности',surfactant_retention_bio_pct:'Удерживание ПАВ',
  usbm_index:'Индекс USBM',water_compatibility_state:'Совместимость с водой',winsor_type:'Тип по Винзору'
 };
+Object.assign(names,{cmc:names.CMC,oil_water_ift:names.IFT_oil_water,air_water_tension_at_cmc:names.AW_ST_CMC});
 export const prop=k=>names[k] || k;
 export const medium=k=>({water:'вода',brine:'рассол',oil_water:'нефть–вода',oil_brine:'нефть–рассол',air_water:'воздух–вода'}[k]||k||'—');
 export const kind=k=>({pure_surfactant:'Чистое ПАВ',commercial_surfactant:'Коммерческое ПАВ',formulation:'Рецептура',mixture:'Смесь',unresolved:'Тип не определён'}[k]||k||'Образец');
